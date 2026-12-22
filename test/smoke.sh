@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 image='system-images;android-35;google_apis;x86_64'
 if [ "${1:-}" = prepare ]; then
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chown "$(id -u)" /dev/kvm
@@ -9,9 +12,11 @@ if ! ldconfig -p | grep libpulse.so.0 >/dev/null; then
     sudo apt-get install -y --no-install-recommends libpulse0
 fi
 timeout 210 sdkmanager 'emulator' "$image" > /tmp/sdk.log || { tail /tmp/sdk.log; exit 1; }
-echo no | timeout 60 avdmanager create avd -n antares -k "$image" -d pixel_6
+echo no | timeout 60 avdmanager create avd -n antares -k "$image" -d pixel_6 -p "$ANDROID_AVD_HOME/antares.avd"
+test -s "$ANDROID_AVD_HOME/antares.avd/config.ini"
+printf 'avd.ini.encoding=UTF-8\npath=%s/antares.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/antares.ini"
 emulator -version
-emulator -list-avds
+emulator -list-avds | grep -x antares
 exit 0
 fi
 adb start-server

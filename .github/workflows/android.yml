@@ -25,7 +25,8 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
       - name: Tests et assemblage
-        run: bash build.sh
+        shell: bash
+        run: node test/scripts.cjs && bash build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Antares-Android

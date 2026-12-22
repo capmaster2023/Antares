@@ -31,8 +31,11 @@ jobs:
           name: Antares-Android
           path: build/Antares.apk
           if-no-files-found: error
-      - name: Démarrer Android 35 et vérifier le premier écran
-        timeout-minutes: 10
+      - name: Préparer une image Android 35 avec KVM
+        timeout-minutes: 6
+        run: bash test/smoke.sh prepare
+      - name: Tester accueil et bannissement sur émulateur
+        timeout-minutes: 6
         run: bash test/smoke.sh
       - name: Diagnostic de l’interface en cas d’échec
         if: failure()
@@ -54,5 +57,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view v0.1.0-test --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
           sha256sum Antares.apk > SHA256SUMS.txt
           gh release create v0.1.0-test Antares.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Antares 0.1.0 · Android' --notes 'Prototype WebView + filtre C++ pour Android 9+ arm64 et x86_64. Signature de test temporaire. Les onglets partagent leur stockage. Filtrage partiel des redirections et aucune garantie de coupure des WebSockets. Éviter les sessions sensibles.'

@@ -2,6 +2,7 @@ package io.antares.browser;
 
 import android.app.*;
 import android.content.*;
+import android.content.ClipboardManager;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
@@ -78,6 +79,12 @@ public final class Browser extends Activity {
         }
         LinearLayout top=row(); pad(top,10,7); layout.addView(top);
         badge=button("✦","Protections",this::protections); badge.setTextColor(accent);
+        badge.setOnLongClickListener(v->{
+            if(!current.home && !current.site.isEmpty() && !policy.root(current.site).isEmpty())
+                setBan(current.site,Policy.SESSION);
+            else blacklist();
+            return true;
+        });
         top.addView(badge,box(44,46));
         address=new EditText(this); address.setSingleLine(); address.setSelectAllOnFocus(true);
         address.setTextSize(15); address.setTextColor(ink); address.setHintTextColor(sub);
@@ -115,7 +122,15 @@ public final class Browser extends Activity {
         });
         String incoming=getIntent().getDataString();
         if(saved!=null && saved.getString("url")!=null)incoming=saved.getString("url");
+        if(saved!=null && saved.getStringArrayList("session")!=null){
+            for(String h:saved.getStringArrayList("session"))policy.bans.put(h,Policy.SESSION);
+        }
         newTab(incoming==null?"":incoming);
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getDataString()!=null)
+            newTab(intent.getDataString());
     }
     String asset(String name)throws IOException {
         StringBuilder result=new StringBuilder();
@@ -235,7 +250,7 @@ public final class Browser extends Activity {
                 String h=Policy.host(url);
                 if(h.isEmpty()||banned(h)){v.stopLoading();home(t);return;}
                 t.url=url;t.site=h;t.title=h;
-                if(t==current&&!t.home)update();
+                if(t==current&&!t.home){focusPage();update();}
             }
             @Override public void doUpdateVisitedHistory(WebView v,String url,boolean reload){
                 if(v!=t.web || Policy.host(url).isEmpty())return;
@@ -343,12 +358,66 @@ public final class Browser extends Activity {
         choose(host+" et ses sous-domaines",names,i->{
             if(i==3){banMenu(root);return;}
             long until=i==0?0:i==1?System.currentTimeMillis()+86400000L:-1;
+            setBan(host,until);
+        });
+    }
+    void setBan(String host,long until){
             policy.bans.put(host,until);
             if(until>=0)prefs.edit().putLong("ban:"+host,until).apply();else prefs.edit().remove("ban:"+host).apply();
             queue.removeIf(p->banned(p.parent)||banned(Policy.host(p.url)));
             for(Tab t:tabs)if(banned(t.site)){destroyWeb(t);t.url="";t.site="";home(t);}
             update();message("Domaine banni · "+host);
+    }
+    void exchange(){
+        JSONArray list=new JSONArray();
+        for(String domain:new TreeSet<>(policy.bans.keySet())){
+            long expiry=policy.bans.get(domain);
+            if(expiry>0 && expiry<=System.currentTimeMillis())continue;
+            list.put(new JSONArray().put(domain).put(expiry));
+        }
+        String json=list.toString();
+        choose("Règles locales",Arrays.asList("Copier la liste JSON ("+list.length()+")","Importer du JSON…"),i->{
+            if(i==0){
+                ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                cb.setPrimaryClip(ClipData.newPlainText("Antares",json));
+                message("Règles copiées dans le presse-papiers.");
+                return;
+            }
+            EditText input=new EditText(this);input.setTextColor(ink);input.setHintTextColor(sub);
+            input.setMaxLines(6);input.setHint("Colle la liste JSON");input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(65536)});
+            dialog().setTitle("Vérifier l’import").setView(input).setNegativeButton("Annuler",null)
+                .setPositiveButton("Vérifier",(d,k)->validateRules(input.getText().toString())).show();
         });
+    }
+    void validateRules(String text){
+        try{
+            JSONArray items=new JSONArray(text);
+            Map<String,Long> next=new TreeMap<>();
+            if(items.length()==0||items.length()>200)throw new IllegalArgumentException();
+            for(int i=0;i<items.length();i++){
+                JSONArray pair=items.getJSONArray(i);
+                String host=Policy.domain(pair.getString(0));
+                long expiry=pair.getLong(1);
+                if(pair.length()!=2 || policy.root(host).isEmpty() || !host.contains(".") ||
+                    expiry< -1 || (expiry>0 && expiry<=System.currentTimeMillis()))throw new IllegalArgumentException();
+                if(!policy.bans.containsKey(host)||!banned(host))next.put(host,expiry);
+            }
+            if(next.isEmpty()){message("Aucune nouvelle règle.");return;}
+            dialog().setTitle("Ajouter "+next.size()+" domaines ?")
+                .setMessage(TextUtils.join("\n",next.keySet())+"\n\nLes pages correspondantes seront fermées.")
+                .setNegativeButton("Annuler",null).setPositiveButton("Ajouter",(d,k)->{
+                    SharedPreferences.Editor edit=prefs.edit();
+                    for(Map.Entry<String,Long> e:next.entrySet()){
+                        policy.bans.put(e.getKey(),e.getValue());
+                        if(e.getValue()>=0)edit.putLong("ban:"+e.getKey(),e.getValue());
+                        else edit.remove("ban:"+e.getKey());
+                    }
+                    edit.apply();
+                    queue.removeIf(p->banned(p.parent)||banned(Policy.host(p.url)));
+                    for(Tab t:tabs)if(banned(t.site)){destroyWeb(t);t.url="";t.site="";home(t);}
+                    update();message("Règles ajoutées.");
+                }).show();
+        }catch(Exception ex){message("Liste invalide, expirée ou supérieure à 200 domaines.");}
     }
     void blacklist(){
         ArrayList<String> keys=new ArrayList<>(),names=new ArrayList<>();
@@ -454,7 +523,7 @@ public final class Browser extends Activity {
         });
     }
     void menu(){
-        choose("Antares",Arrays.asList("Recharger","Avancer","Lecture texte","Rechercher dans la page","Protections du site","Domaines bannis","Quarantaine","Commandes  ·  Ctrl + K",dark?"Thème clair":"Thème sombre","Fermer cet onglet","À propos"),i->{
+        choose("Antares",Arrays.asList("Recharger","Avancer","Lecture texte","Rechercher dans la page","Protections du site","Domaines bannis","Quarantaine","Commandes  ·  Ctrl + K",dark?"Thème clair":"Thème sombre","Fermer cet onglet","À propos","Importer ou exporter les bannissements"),i->{
             switch(i){
                 case 0:if(current.home)home(current);else current.web.reload();break;
                 case 1:if(!current.home&&current.web.canGoForward())current.web.goForward();break;
@@ -467,6 +536,7 @@ public final class Browser extends Activity {
                 case 8:dialog().setTitle("Changer de thème ?").setMessage("Le rechargement ferme les autres onglets et vide la quarantaine.")
                     .setPositiveButton("Changer",(d,k)->{prefs.edit().putBoolean("dark",!dark).apply();recreate();}).setNegativeButton("Annuler",null).show();break;
                 case 9:close(current);break;
+                case 11:exchange();break;
                 case 10:info("Antares 0.1 · Test","Android WebView + filtre C++ local. Navigation HTTPS. Recherche via DuckDuckGo. Les onglets partagent cookies et stockage. Ce prototype ne garantit pas la coupure des sockets ou des redirections. Évite de l’utiliser pour tes opérations sensibles.\n\nListe des suffixes publics · Mozilla Public License 2.0 · publicsuffix.org");break;
             }
         });
@@ -510,6 +580,9 @@ public final class Browser extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle b){
         super.onSaveInstanceState(b);b.putString("url",current.home?"":current.url);
+        ArrayList<String> session=new ArrayList<>();
+        for(Map.Entry<String,Long> e:policy.bans.entrySet())if(e.getValue()==Policy.SESSION)session.add(e.getKey());
+        b.putStringArrayList("session",session);
     }
     @Override protected void onPause(){
         prefs.edit().putInt("ads",ads.get()).putInt("denied",denied.get()).putInt("cookies",cookies).apply();

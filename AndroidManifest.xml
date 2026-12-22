@@ -4,7 +4,7 @@
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="Antares"
         android:allowBackup="false" android:icon="@drawable/star" android:usesCleartextTraffic="false"
         android:extractNativeLibs="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="false">
-        <activity android:name=".Browser" android:exported="true" android:windowSoftInputMode="adjustResize"
+        <activity android:name=".Browser" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

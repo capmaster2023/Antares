@@ -1,0 +1,35 @@
+name: Antares Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Vérifier les outils Android
+        run: |
+          set -eu
+          ls "$ANDROID_HOME/ndk"
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - name: Tests et assemblage
+        if: hashFiles('build.sh') != ''
+        run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('build/Antares.apk') != ''
+        with:
+          name: Antares-Android
+          path: build/Antares.apk
+          if-no-files-found: error

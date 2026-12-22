@@ -25,11 +25,12 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
       - name: Tests et assemblage
-        if: hashFiles('build.sh') != ''
         run: bash build.sh
       - uses: actions/upload-artifact@v4
-        if: hashFiles('build/Antares.apk') != ''
         with:
           name: Antares-Android
           path: build/Antares.apk
           if-no-files-found: error
+      - name: Démarrer Android 35 et vérifier le premier écran
+        timeout-minutes: 10
+        run: bash test/smoke.sh
